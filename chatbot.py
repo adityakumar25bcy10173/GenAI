@@ -1,72 +1,67 @@
 import os
-from dotenv import load_dotenv
-from langchain_core.messages import AIMessage, SystemMessage, HumanMessage
 
-load_dotenv()
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
-def get_model():
-    mistral_key = os.getenv("MISTRAL_API_KEY")
-    openai_key = os.getenv("OPENAI_API_KEY")
-    
-    # If MISTRAL_API_KEY starts with 'sk-', it's actually an OpenAI key
-    if mistral_key and mistral_key.startswith("sk-"):
-        openai_key = mistral_key
-        mistral_key = None
-        
-    if mistral_key:
-        from langchain_mistralai import ChatMistralAI
-        return ChatMistralAI(model="mistral-small-2506", temperature=0.9, api_key=mistral_key)
-    elif openai_key:
+from model_factory import get_chat_model
+
+MODEL = get_chat_model()
+MODES = {
+    "1": "You are an angry AI agent. Keep the tone playful, never abusive or threatening.",
+    "2": "You are a funny AI agent. Respond with friendly humor and jokes.",
+    "3": "You are a calm, empathetic AI agent. Respond gently and supportively.",
+}
+
+
+def choose_mode():
+    print("Choose your AI mode:")
+    print("1. Angry (playful)")
+    print("2. Funny")
+    print("3. Calm")
+    while True:
+        choice = input("Select 1, 2, or 3 [2]: ").strip() or "2"
+        if choice in MODES:
+            return MODES[choice]
+        print("Please enter 1, 2, or 3.")
+
+
+def main():
+    messages = [SystemMessage(content=choose_mode())]
+    print("\nWelcome! Type /reset to clear chat or /exit to quit.\n")
+
+    while True:
         try:
-            from langchain_openai import ChatOpenAI
-            return ChatOpenAI(model="gpt-4o-mini", temperature=0.9, api_key=openai_key)
-        except ImportError:
-            raise RuntimeError(
-                "\n[!] You are using an OpenAI key (sk-proj-...), but 'langchain-openai' is not installed.\n"
-                "    Run this command in your terminal:\n"
-                "        pip install langchain-openai\n"
-                "    Or if you want Mistral, get a key from https://console.mistral.ai/ and set MISTRAL_API_KEY in .env"
-            )
-    else:
-        raise RuntimeError("No API key found! Please set MISTRAL_API_KEY or OPENAI_API_KEY in .env")
+            prompt = input("You: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("\nGoodbye!")
+            break
 
-model = get_model()
+        if not prompt:
+            continue
+        if prompt.lower() in {"/exit", "0"}:
+            print("Bot: Goodbye!")
+            break
+        if prompt.lower() == "/reset":
+            messages = [messages[0]]
+            print("Bot: Conversation reset.")
+            continue
 
-print("Choose your AI mode:")
-print("press 1 for Angry mode")
-print("press 2 for Funny mode")
-print("press 3 for Sad mode")
+        messages.append(HumanMessage(content=prompt))
+        try:
+            response = MODEL.invoke(messages)
+        except Exception as exc:
+            messages.pop()
+            print(f"\n[Provider error] {exc}\nPlease try again or check your provider configuration.")
+            continue
 
-try:
-    choice = int(input("Tell your response (1/2/3):- "))
-except ValueError:
-    choice = 2
+        answer = response.content
+        if not isinstance(answer, str):
+            answer = str(answer)
+        messages.append(AIMessage(content=answer))
+        print(f"Bot: {answer}\n")
 
-if choice == 1:
-    mode = "You are an angry AI agent. You respond aggressively and impatiently."
-elif choice == 3:
-    mode = "You are a very sad AI agent. You respond in a depressed and emotional tone."
-else:
-    mode = "You are a very funny AI agent. You respond with humor and jokes."
+        # Keep the system prompt and the latest 20 messages to bound context size.
+        messages = [messages[0], *messages[1:][-20:]]
 
-messages = [
-    SystemMessage(content=mode)
-]
 
-print("----------------- Welcome! Type 0 to exit -----------------")
-while True:
-    prompt = input("You : ")
-    if prompt.strip() == "0":
-        print("Bot : Goodbye!")
-        break
-    if not prompt.strip():
-        continue
-        
-    messages.append(HumanMessage(content=prompt))
-    try:
-        response = model.invoke(messages)
-        messages.append(AIMessage(content=response.content))
-        print("Bot :", response.content)
-    except Exception as e:
-        print(f"\n[Error from AI Provider]: {e}")
-        break
+if __name__ == "__main__":
+    main()
